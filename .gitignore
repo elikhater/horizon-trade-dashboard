@@ -1,0 +1,24 @@
+# IDEs and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Dependencies
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Environment and Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Logs and Build Artifacts
+*.log
+dist/
+build/
+.docker-data/
