@@ -2,16 +2,17 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import psycopg
 
+# Connection string for your local PostgreSQL instance
 DB_CONN = "dbname=project_horizon user=postgres host=127.0.0.1 port=5432"
 PORT = 8080
 
 class MobileAppAPIGateway(BaseHTTPRequestHandler):
     def do_GET(self):
-        # Establish endpoint routes matching mobile requests
+        # Establish route boundaries matching mobile app web fetches
         if self.path == '/api/trends':
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
-            # Enable CORS so your mobile app can read the API from any device loop
+            # Enable Cross-Origin Resource Sharing (CORS) for external app connection wrappers
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             
@@ -19,18 +20,12 @@ class MobileAppAPIGateway(BaseHTTPRequestHandler):
             try:
                 with psycopg.connect(DB_CONN) as conn:
                     with conn.cursor() as cur:
-            # Modified to pull from both anomalies and raw flows if YoY isn't calculated yet
+                        # Extract all anomalies calculated over unified sources
                         cur.execute("""
-                            SELECT 
-                                COALESCE(current_year, trade_year) AS year,
-                                COALESCE(country_name, reporter_country_code) AS country,
-                                commodity_code,
-                                COALESCE(yoy_growth_percentage, 0.0) AS growth,
-                                COALESCE(absolute_growth_usd, trade_value_usd) AS value
-                            FROM trade_flows tf
-                            LEFT JOIN global_trade_anomalies gta ON tf.commodity_code = gta.commodity_code AND tf.trade_year = gta.current_year
-                            LEFT JOIN master_countries mc ON tf.reporter_country_code = mc.iso_alpha3 OR tf.reporter_country_code = mc.m49_numeric::text
-                            ORDER BY value DESC LIMIT 10;
+                            SELECT current_year, country_name, commodity_code, yoy_growth_percentage, absolute_growth_usd 
+                            FROM global_trade_anomalies 
+                            WHERE yoy_growth_percentage > 10
+                            ORDER BY yoy_growth_percentage DESC;
                         """)
                         for row in cur.fetchall():
                             trends_payload.append({
@@ -39,12 +34,12 @@ class MobileAppAPIGateway(BaseHTTPRequestHandler):
                                 "commodity_code": row[2],
                                 "yoy_growth_percentage": float(row[3]),
                                 "absolute_growth_usd": float(row[4]),
-                                "show_ad_interstitial": True # Flag telling the app UI to fire a Google AdMob frame
+                                "show_ad_interstitial": True # Ad Injection flag for monetization layer
                             })
             except Exception as e:
                 trends_payload = {"error": f"Database gateway failure: {e}"}
                 
-            # Write the JSON back to the mobile application connection stream
+            # Write JSON data packet to network output stream
             self.wfile.write(json.dumps(trends_payload).encode('utf-8'))
         else:
             self.send_response(404)
