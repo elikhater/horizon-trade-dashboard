@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_countries_alpha3 ON master_countries(iso_alpha3);
 CREATE INDEX IF NOT EXISTS idx_countries_m49 ON master_countries(m49_numeric);
 
 -- 4. Harmonized Trade Analysis View 
--- Dynamically matches UN Comtrade data (cast to numeric) and WITS data (matched on ISO3)
+-- Dynamically matches UN Comtrade data and WITS data safely using text comparisons
 CREATE OR REPLACE VIEW unified_trade_data AS
 SELECT 
     mc.country_name,
@@ -53,7 +53,64 @@ SELECT
     tf.flow_type
 FROM trade_flows tf
 JOIN master_countries mc ON (
-    (tf.source_api = 'UN_COMTRADE' AND tf.reporter_country_code ~ '^[0-9]+$' AND tf.reporter_country_code::int = mc.m49_numeric)
+    (tf.source_api = 'UN_COMTRADE' AND tf.reporter_country_code = mc.m49_numeric::text)
     OR 
     (tf.source_api = 'WITS' AND tf.reporter_country_code = mc.iso_alpha3)
 );
+
+--
+--
+-- START ANOMALY DETECTION ENGINE 2025 06 17
+--
+--
+-- 5. Trend Discovery & Anomaly Detection View
+-- Calculates Year-over-Year (YoY) value metrics and isolates market growth anomalies
+CREATE OR REPLACE VIEW global_trade_anomalies AS
+WITH annual_commodity_totals AS (
+    -- Aggregate trade values by country, source, commodity, flow, and year
+    SELECT 
+        country_name,
+        iso_alpha3,
+        source_api,
+        commodity_code,
+        flow_type,
+        year,
+        SUM(trade_value_usd) AS current_year_value
+    FROM unified_trade_data
+    GROUP BY country_name, iso_alpha3, source_api, commodity_code, flow_type, year
+),
+yoy_calculations AS (
+    -- Use SQL Window functions to pair the current year's data with the prior year's data
+    SELECT 
+        country_name,
+        iso_alpha3,
+        source_api,
+        commodity_code,
+        flow_type,
+        year AS current_year,
+        current_year_value,
+        LAG(current_year_value) OVER(
+            PARTITION BY country_name, iso_alpha3, source_api, commodity_code, flow_type 
+            ORDER BY year
+        ) AS prior_year_value
+    FROM annual_commodity_totals
+)
+SELECT 
+    current_year,
+    country_name,
+    iso_alpha3,
+    source_api,
+    commodity_code,
+    flow_type,
+    prior_year_value,
+    current_year_value,
+    (current_year_value - COALESCE(prior_year_value, 0)) AS absolute_growth_usd,
+    ROUND(
+        CASE 
+            WHEN prior_year_value IS NULL OR prior_year_value = 0 THEN NULL
+            ELSE ((current_year_value - prior_year_value) / prior_year_value) * 100
+        END, 2
+    ) AS yoy_growth_percentage
+FROM yoy_calculations
+-- Exclude data points where a previous year baseline doesn't exist to avoid empty percentage calculations
+WHERE prior_year_value IS NOT NULL AND prior_year_value > 0;
