@@ -19,11 +19,18 @@ class MobileAppAPIGateway(BaseHTTPRequestHandler):
             try:
                 with psycopg.connect(DB_CONN) as conn:
                     with conn.cursor() as cur:
+            # Modified to pull from both anomalies and raw flows if YoY isn't calculated yet
                         cur.execute("""
-                            SELECT current_year, country_name, commodity_code, yoy_growth_percentage, absolute_growth_usd 
-                            FROM global_trade_anomalies 
-                            WHERE yoy_growth_percentage > 10
-                            ORDER BY yoy_growth_percentage DESC;
+                            SELECT 
+                                COALESCE(current_year, trade_year) AS year,
+                                COALESCE(country_name, reporter_country_code) AS country,
+                                commodity_code,
+                                COALESCE(yoy_growth_percentage, 0.0) AS growth,
+                                COALESCE(absolute_growth_usd, trade_value_usd) AS value
+                            FROM trade_flows tf
+                            LEFT JOIN global_trade_anomalies gta ON tf.commodity_code = gta.commodity_code AND tf.trade_year = gta.current_year
+                            LEFT JOIN master_countries mc ON tf.reporter_country_code = mc.iso_alpha3 OR tf.reporter_country_code = mc.m49_numeric::text
+                            ORDER BY value DESC LIMIT 10;
                         """)
                         for row in cur.fetchall():
                             trends_payload.append({
