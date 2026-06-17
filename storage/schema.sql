@@ -2,7 +2,7 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- 1. Classifications Table (HS Codes, SITC Codes)
-CREATE TABLE commodity_classifications (
+CREATE TABLE IF NOT EXISTS commodity_classifications (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     code VARCHAR(10) NOT NULL UNIQUE,
     description TEXT NOT NULL,
@@ -10,10 +10,10 @@ CREATE TABLE commodity_classifications (
 );
 
 -- 2. Core Trade Flows Table
-CREATE TABLE trade_flows (
+CREATE TABLE IF NOT EXISTS trade_flows (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    reporter_country_code VARCHAR(3) NOT NULL, -- ISO 3 Alpha
-    partner_country_code VARCHAR(3) NOT NULL,  -- ISO 3 Alpha
+    reporter_country_code VARCHAR(3) NOT NULL, -- Stored as raw string (handles both numeric '36' and alpha 'AUS')
+    partner_country_code VARCHAR(3) NOT NULL,  
     commodity_code VARCHAR(10) REFERENCES commodity_classifications(code),
     flow_type VARCHAR(10) NOT NULL,            -- 'Import', 'Export', 'Re-export'
     trade_value_usd NUMERIC(18, 2) NOT NULL,
@@ -23,7 +23,37 @@ CREATE TABLE trade_flows (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Indexing for high-performance analytical queries
-CREATE INDEX idx_trade_flows_year ON trade_flows(trade_year);
-CREATE INDEX idx_trade_flows_reporter ON trade_flows(reporter_country_code);
-CREATE INDEX idx_trade_flows_commodity ON trade_flows(commodity_code);
+-- Indexing guarded with IF NOT EXISTS to prevent relation collision errors
+CREATE INDEX IF NOT EXISTS idx_trade_flows_year ON trade_flows(trade_year);
+CREATE INDEX IF NOT EXISTS idx_trade_flows_reporter ON trade_flows(reporter_country_code);
+CREATE INDEX IF NOT EXISTS idx_trade_flows_commodity ON trade_flows(commodity_code);
+
+-- 3. Master lookup table for harmonizing different source definitions
+CREATE TABLE IF NOT EXISTS master_countries (
+    id SERIAL PRIMARY KEY,
+    country_name VARCHAR(100) NOT NULL,
+    iso_alpha3 CHAR(3) UNIQUE NOT NULL,
+    m49_numeric INT UNIQUE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_countries_alpha3 ON master_countries(iso_alpha3);
+CREATE INDEX IF NOT EXISTS idx_countries_m49 ON master_countries(m49_numeric);
+
+-- 4. Harmonized Trade Analysis View 
+-- Dynamically matches UN Comtrade data (cast to numeric) and WITS data (matched on ISO3)
+CREATE OR REPLACE VIEW unified_trade_data AS
+SELECT 
+    mc.country_name,
+    mc.iso_alpha3,
+    mc.m49_numeric,
+    tf.source_api,
+    tf.trade_year AS year,
+    tf.trade_value_usd,
+    tf.commodity_code,
+    tf.flow_type
+FROM trade_flows tf
+JOIN master_countries mc ON (
+    (tf.source_api = 'UN_COMTRADE' AND tf.reporter_country_code ~ '^[0-9]+$' AND tf.reporter_country_code::int = mc.m49_numeric)
+    OR 
+    (tf.source_api = 'WITS' AND tf.reporter_country_code = mc.iso_alpha3)
+);
