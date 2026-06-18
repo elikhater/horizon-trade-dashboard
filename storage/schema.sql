@@ -64,7 +64,7 @@ JOIN master_countries mc ON (
 --
 --
 -- 5. Trend Discovery & Anomaly Detection View
--- Calculates Year-over-Year (YoY) value metrics and isolates market growth anomalies
+-- Calculates Year-over-Year (YoY) value metrics and isolates multi-tier market anomalies
 CREATE OR REPLACE VIEW global_trade_anomalies AS
 WITH annual_commodity_totals AS (
     -- Aggregate trade values by country, source, commodity, flow, and year
@@ -104,13 +104,20 @@ SELECT
     flow_type,
     prior_year_value,
     current_year_value,
-    (current_year_value - COALESCE(prior_year_value, 0)) AS absolute_growth_usd,
+    (current_year_value - prior_year_value) AS absolute_growth_usd,
     ROUND(
         CASE 
-            WHEN prior_year_value IS NULL OR prior_year_value = 0 THEN NULL
+            WHEN prior_year_value IS NULL OR prior_year_value = 0 THEN 0
             ELSE ((current_year_value - prior_year_value) / prior_year_value) * 100
         END, 2
-    ) AS yoy_growth_percentage
+    ) AS yoy_growth_percentage,
+    -- CENTRALIZED ANOMALY CATEGORIZATION MATRIX (Weaved in cleanly)
+    CASE
+        WHEN (current_year_value - prior_year_value) > 0 AND (((current_year_value - prior_year_value) / prior_year_value) * 100) > 50 THEN 'SUPPLY_SURGE'
+        WHEN (current_year_value - prior_year_value) < 0 AND (((current_year_value - prior_year_value) / prior_year_value) * -100) > 30 THEN 'IMPORT_PLUMMET'
+        WHEN commodity_code = 'TOTAL' THEN 'MACRO_BALANCE_ANCHOR'
+        ELSE 'STANDARD_TRACKING'
+    END as anomaly_category
 FROM yoy_calculations
 -- Exclude data points where a previous year baseline doesn't exist to avoid empty percentage calculations
 WHERE prior_year_value IS NOT NULL AND prior_year_value > 0;
