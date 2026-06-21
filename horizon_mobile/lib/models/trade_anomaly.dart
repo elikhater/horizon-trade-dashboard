@@ -25,19 +25,20 @@ class TradeAnomaly {
     required this.category,
   });
 
-  factory TradeAnomaly.fromJson(Map<String, dynamic> json) {
-    return TradeAnomaly(
-      id: json['id'] as String,
-      countryName: json['country_name'] as String,
-      countryIso3: json['country_iso3'] as String,
-      commodityCode: json['commodity_code'] as String,
-      commodityDescription: json['commodity_description'] as String,
-      importChangePercent: (json['import_change_percent'] as num).toDouble(),
-      exportChangePercent: (json['export_change_percent'] as num).toDouble(),
-      netImpactUsd: (json['net_impact_usd'] as num).toDouble(),
-      crisisHook: json['crisis_hook'] as String,
-      timestamp: DateTime.parse(json['timestamp'] as String),
-      category: json['category'] as String,
-    );
-  }
+factory TradeAnomaly.fromJson(Map<String, dynamic> json) {
+  return TradeAnomaly(
+    id: json['id'] ?? '',
+    countryName: json['countryName'] ?? '',
+    countryIso3: json['countryIso3'] ?? '',
+    commodityCode: json['commodityCode'] ?? '',
+    commodityDescription: json['commodityDescription'] ?? '',
+    // Safely force numeric types to double regardless of incoming layout
+    importChangePercent: (json['importChangePercent'] as num?)?.toDouble() ?? 0.0,
+    exportChangePercent: (json['exportChangePercent'] as num?)?.toDouble() ?? 0.0,
+    netImpactUsd: (json['netImpactUsd'] as num?)?.toDouble() ?? 0.0,
+    crisisHook: json['crisisHook'] ?? '',
+    category: json['category'] ?? 'Normal',
+    timestamp: json['timestamp'] != null ? DateTime.parse(json['timestamp']) : DateTime.now(),
+  );
+}
 }

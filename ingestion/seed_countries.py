@@ -1,34 +1,46 @@
 import psycopg
 
-# Connection string pointing to your password-free local loop
-DB_CONN = "dbname=project_horizon user=postgres host=127.0.0.1 port=5432"
-
-def seed_master_countries():
-    # Initial alignment dictionary: maps names, ISO Alpha-3, and UN M49 Numeric codes
-    country_data = [
+def seed_lookup_table():
+    # Connect using modern psycopg3 loop format (passwordless local fallback)
+    conn = psycopg.connect(
+        dbname="project_horizon",
+        user="postgres",
+        host="localhost",
+        port="5432"
+    )
+    cursor = conn.cursor()
+    
+    # Create the normalization table if it doesn't exist
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS country_lookup (
+            id SERIAL PRIMARY KEY,
+            country_name VARCHAR(100) NOT NULL,
+            iso3 VARCHAR(3) UNIQUE NOT NULL,
+            comtrade_num INT UNIQUE NOT NULL
+        );
+    """)
+    
+    # Sample master dataset linking the variations
+    countries_data = [
         ("Australia", "AUS", 36),
-        ("United States", "USA", 840),
-        ("United Kingdom", "GBR", 826),
+        ("United States", "USA", 842),
         ("Germany", "DEU", 276),
-        ("Japan", "JPN", 392)
+        ("Japan", "JPN", 392),
+        ("China", "CHN", 156)
     ]
     
-    try:
-        with psycopg.connect(DB_CONN) as conn:
-            with conn.cursor() as cur:
-                print("Seeding master country alignment dictionary...")
-                
-                # Using upsert syntax to gracefully ignore duplicates if re-run
-                cur.executemany("""
-                    INSERT INTO master_countries (country_name, iso_alpha3, m49_numeric)
-                    VALUES (%s, %s, %s)
-                    ON CONFLICT (iso_alpha3) DO NOTHING;
-                """, country_data)
-                
-                conn.commit()
-                print("Successfully seeded harmonization layer! 🎉")
-    except Exception as e:
-        print(f"An error occurred while seeding the database: {e}")
+    # Insert data safely
+    for name, iso3, num in countries_data:
+        cursor.execute("""
+            INSERT INTO country_lookup (country_name, iso3, comtrade_num)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (iso3) DO NOTHING;
+        """, (name, iso3, num))
+        
+    conn.commit()
+    print("✅ Country lookup table created and seeded successfully!")
+    cursor.close()
+    conn.close()
 
 if __name__ == "__main__":
-    seed_master_countries()
+    seed_lookup_table()
